@@ -7,14 +7,12 @@ import com.example.servicioautenticacion.ServicioRecuperacion;
 import com.example.servicioautenticacion.Usuario;
 import com.example.servicioautenticacion.UsuarioRepository;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import jakarta.servlet.http.HttpSession;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
@@ -38,6 +36,10 @@ public class AuthController {
         this.servicioCorreo = servicioCorreo;
         this.servicioRecuperacion = servicioRecuperacion;
     }
+
+    // ==========================================
+    // REGISTRO DE USUARIOS
+    // ==========================================
 
     @PostMapping("/registro")
     public ResponseEntity<Map<String, String>> registrar(
@@ -63,7 +65,9 @@ public class AuthController {
                             + "la contraseña entre 8 y 72 caracteres."));
         }
 
-        if (usuarioRepository.existsByUsuario(usuario.getUsuario().trim())) {
+        if (usuarioRepository.existsByUsuario(
+                usuario.getUsuario().trim())) {
+
             return ResponseEntity.status(HttpStatus.CONFLICT).body(
                     Map.of("mensaje", "El usuario ya está registrado."));
         }
@@ -75,7 +79,8 @@ public class AuthController {
                 || !correo.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
 
             return ResponseEntity.badRequest().body(
-                    Map.of("mensaje", "Ingresa un correo electrónico válido."));
+                    Map.of("mensaje",
+                            "Ingresa un correo electrónico válido."));
         }
 
         correo = correo.trim().toLowerCase();
@@ -85,13 +90,14 @@ public class AuthController {
                     Map.of("mensaje", "El correo ya está registrado."));
         }
 
-       
-
+        // Las cuentas públicas siempre se registran como USUARIO.
         Usuario nuevoUsuario = new Usuario(
                 usuario.getUsuario().trim(),
                 servicioContrasenas.codificar(usuario.getContrasena()),
                 correo
         );
+
+        nuevoUsuario.setRol("USUARIO");
 
         usuarioRepository.save(nuevoUsuario);
 
@@ -99,10 +105,14 @@ public class AuthController {
                 Map.of("mensaje", "Usuario registrado correctamente."));
     }
 
+    // ==========================================
+    // INICIO DE SESIÓN
+    // ==========================================
+
     @PostMapping("/login")
     public ResponseEntity<Map<String, String>> iniciarSesion(
             @RequestBody Usuario usuario,
-            jakarta.servlet.http.HttpSession sesion) {
+            HttpServletRequest request) {
 
         if (usuario.getUsuario() == null
                 || usuario.getUsuario().isBlank()
@@ -114,21 +124,55 @@ public class AuthController {
                             "El usuario y la contraseña son obligatorios."));
         }
 
-        return usuarioRepository.findByUsuario(usuario.getUsuario().trim())
-                .filter(guardado -> servicioContrasenas.verificar(
-                        usuario.getContrasena(),
-                        guardado.getContrasena()))
-                .map(guardado -> {
-                    sesion.setAttribute("usuarioAutenticado",
-                            guardado.getUsuario());
+        Usuario guardado = usuarioRepository
+                .findByUsuario(usuario.getUsuario().trim())
+                .orElse(null);
 
-                    return ResponseEntity.ok(
-                            Map.of("mensaje", "Autenticación satisfactoria."));
-                })
-                .orElseGet(() -> ResponseEntity.status(
-                        HttpStatus.UNAUTHORIZED).body(
-                        Map.of("mensaje", "Error en la autenticación.")));
+        if (guardado == null
+                || !servicioContrasenas.verificar(
+                        usuario.getContrasena(),
+                        guardado.getContrasena())) {
+
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
+                    Map.of("mensaje", "Error en la autenticación."));
+        }
+
+        // Las cuentas antiguas sin rol quedan como USUARIO.
+        if (guardado.getRol() == null
+                || guardado.getRol().isBlank()) {
+
+            guardado.setRol("USUARIO");
+            usuarioRepository.save(guardado);
+        }
+
+        // Renovar la sesión después de autenticar.
+        HttpSession sesionAnterior = request.getSession(false);
+
+        if (sesionAnterior != null) {
+            sesionAnterior.invalidate();
+        }
+
+        HttpSession nuevaSesion = request.getSession(true);
+
+        nuevaSesion.setAttribute(
+                "usuarioAutenticado",
+                guardado.getUsuario());
+
+        nuevaSesion.setAttribute(
+                "rolAutenticado",
+                guardado.getRol());
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "mensaje", "Autenticación satisfactoria.",
+                        "usuario", guardado.getUsuario(),
+                        "rol", guardado.getRol()
+                ));
     }
+
+    // ==========================================
+    // RECUPERACIÓN DE CONTRASEÑA
+    // ==========================================
 
     @PostMapping("/recuperar")
     public ResponseEntity<Map<String, String>> recuperarContrasena(
@@ -143,14 +187,10 @@ public class AuthController {
 
         String correoNormalizado = correo.trim().toLowerCase();
 
-        var usuarioEncontrado = usuarioRepository.findByCorreo(correoNormalizado);
-
-        System.out.println("¿Usuario encontrado?: "
-                + usuarioEncontrado.isPresent());
+        var usuarioEncontrado =
+                usuarioRepository.findByCorreo(correoNormalizado);
 
         usuarioEncontrado.ifPresent(usuario -> {
-
-            System.out.println("Usuario encontrado. Generando token...");
 
             String token = servicioRecuperacion.generarToken();
 
@@ -160,18 +200,18 @@ public class AuthController {
                     "https://dayanaquintero805-png.github.io/TakeCareWebNueva/"
                     + "?token=" + token;
 
-            System.out.println("Intentando enviar correo...");
-
             servicioCorreo.enviarCorreoRecuperacion(
                     usuario.getCorreo(), enlace);
-
-            System.out.println("Proceso de envío finalizado.");
         });
 
         return ResponseEntity.ok(
                 Map.of("mensaje",
                         "Si el correo está registrado, recibirás instrucciones para recuperar tu contraseña."));
     }
+
+    // ==========================================
+    // RESTABLECER CONTRASEÑA
+    // ==========================================
 
     @PostMapping("/restablecer")
     public ResponseEntity<Map<String, String>> restablecerContrasena(
@@ -206,8 +246,8 @@ public class AuthController {
                 Map.of("mensaje",
                         "La contraseña se actualizó correctamente."));
     }
-    
-        // ==========================================
+
+    // ==========================================
     // COMPROBAR SESIÓN ACTIVA
     // ==========================================
 
@@ -215,22 +255,38 @@ public class AuthController {
     public ResponseEntity<Map<String, String>> comprobarSesion(
             HttpSession sesion) {
 
-        String usuario = (String) sesion.getAttribute("usuarioAutenticado");
+        String usuario =
+                (String) sesion.getAttribute("usuarioAutenticado");
+
+        String rol =
+                (String) sesion.getAttribute("rolAutenticado");
 
         if (usuario == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
                     Map.of("mensaje", "La sesión ha expirado."));
         }
 
+        if (rol == null) {
+            rol = "USUARIO";
+        }
+
         return ResponseEntity.ok(
-                Map.of("usuario", usuario));
+                Map.of(
+                        "usuario", usuario,
+                        "rol", rol
+                ));
     }
+
+    // ==========================================
+    // MANTENER SESIÓN ACTIVA
+    // ==========================================
 
     @PostMapping("/mantener-sesion")
     public ResponseEntity<Map<String, String>> mantenerSesion(
             HttpSession sesion) {
 
-        String usuario = (String) sesion.getAttribute("usuarioAutenticado");
+        String usuario =
+                (String) sesion.getAttribute("usuarioAutenticado");
 
         if (usuario == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
@@ -243,6 +299,10 @@ public class AuthController {
                 Map.of("mensaje", "La sesión continúa activa."));
     }
 
+    // ==========================================
+    // CERRAR SESIÓN
+    // ==========================================
+
     @PostMapping("/logout")
     public ResponseEntity<Map<String, String>> cerrarSesion(
             HttpSession sesion) {
@@ -252,5 +312,4 @@ public class AuthController {
         return ResponseEntity.ok(
                 Map.of("mensaje", "Sesión cerrada correctamente."));
     }
-    
- }
+}

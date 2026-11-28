@@ -1,13 +1,7 @@
-
 package com.example.servicioautenticacion;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
-
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
 import java.time.LocalDate;
 
 @Entity
@@ -17,6 +11,11 @@ public class RegistroEmocional {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "usuario_id", nullable = false)
+    private Usuario usuario;
 
     @Column(name = "nombre_usuario", nullable = false, length = 100)
     private String nombreUsuario;
@@ -33,19 +32,16 @@ public class RegistroEmocional {
     public RegistroEmocional() {
     }
 
-    public RegistroEmocional(
-            String nombreUsuario,
-            LocalDate fecha,
-            String estadoAnimo,
-            String comentario) {
-        this.nombreUsuario = nombreUsuario;
-        this.fecha = fecha;
-        this.estadoAnimo = estadoAnimo;
-        this.comentario = comentario;
-    }
-
     public Long getId() {
         return id;
+    }
+
+    public Usuario getUsuario() {
+        return usuario;
+    }
+
+    public void setUsuario(Usuario usuario) {
+        this.usuario = usuario;
     }
 
     public String getNombreUsuario() {
@@ -80,4 +76,3 @@ public class RegistroEmocional {
         this.comentario = comentario;
     }
 }
-

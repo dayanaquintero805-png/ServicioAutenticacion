@@ -1,6 +1,9 @@
 
 package com.example.servicioautenticacion.config;
 
+import com.example.servicioautenticacion.Usuario;
+import com.example.servicioautenticacion.UsuarioRepository;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
@@ -23,8 +26,9 @@ import java.util.List;
 public class ConfiguracionSeguridad {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http)
-            throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            UsuarioRepository usuarioRepository) throws Exception {
 
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
@@ -51,30 +55,38 @@ public class ConfiguracionSeguridad {
                     "/api/auth/restablecer"
                 ).permitAll()
 
-                // Solo ADMIN puede acceder a rutas administrativas.
+                // Solo cuentas ADMIN activas.
                 .requestMatchers("/api/admin/**")
                 .access((authentication, context) ->
                     new AuthorizationDecision(
-                        esAdministrador(context.getRequest())
+                        esAdministradorActivo(
+                            context.getRequest(),
+                            usuarioRepository
+                        )
                     )
                 )
 
-                // Se necesita una sesión activa para consultar
-                // registros emocionales y reflexiones.
+                // Rutas que necesitan una cuenta activa.
                 .requestMatchers(
                     "/api/registros/**",
                     "/api/reflexiones/**",
                     "/api/auth/sesion",
-                    "/api/auth/mantener-sesion",
-                    "/api/auth/logout"
+                    "/api/auth/mantener-sesion"
                 )
                 .access((authentication, context) ->
                     new AuthorizationDecision(
-                        tieneSesionActiva(context.getRequest())
+                        tieneCuentaActiva(
+                            context.getRequest(),
+                            usuarioRepository
+                        )
                     )
                 )
 
-                // Bloquear cualquier otra ruta API no autorizada.
+                // Permitir cerrar sesión incluso si la cuenta
+                // fue desactivada.
+                .requestMatchers("/api/auth/logout").permitAll()
+
+                // Bloquear cualquier otra ruta API.
                 .requestMatchers("/api/**").denyAll()
 
                 // Permitir el resto de recursos.
@@ -85,22 +97,12 @@ public class ConfiguracionSeguridad {
     }
 
     // ==========================================
-    // VERIFICAR SESIÓN ACTIVA
+    // VERIFICAR CUENTA ACTIVA
     // ==========================================
 
-    private boolean tieneSesionActiva(HttpServletRequest request) {
-
-        HttpSession sesion = request.getSession(false);
-
-        return sesion != null
-                && sesion.getAttribute("usuarioAutenticado") instanceof String;
-    }
-
-    // ==========================================
-    // VERIFICAR ROL ADMIN
-    // ==========================================
-
-    private boolean esAdministrador(HttpServletRequest request) {
+    private boolean tieneCuentaActiva(
+            HttpServletRequest request,
+            UsuarioRepository usuarioRepository) {
 
         HttpSession sesion = request.getSession(false);
 
@@ -108,14 +110,52 @@ public class ConfiguracionSeguridad {
             return false;
         }
 
-        String usuario =
+        String nombreUsuario =
                 (String) sesion.getAttribute("usuarioAutenticado");
 
-        String rol =
-                (String) sesion.getAttribute("rolAutenticado");
+        if (nombreUsuario == null) {
+            return false;
+        }
+
+        Usuario usuario = usuarioRepository
+                .findByUsuario(nombreUsuario)
+                .orElse(null);
+
+        if (usuario == null || !usuario.isActivo()) {
+            return false;
+        }
+
+        return true;
+    }
+
+    // ==========================================
+    // VERIFICAR ADMINISTRADOR ACTIVO
+    // ==========================================
+
+    private boolean esAdministradorActivo(
+            HttpServletRequest request,
+            UsuarioRepository usuarioRepository) {
+
+        HttpSession sesion = request.getSession(false);
+
+        if (sesion == null) {
+            return false;
+        }
+
+        String nombreUsuario =
+                (String) sesion.getAttribute("usuarioAutenticado");
+
+        if (nombreUsuario == null) {
+            return false;
+        }
+
+        Usuario usuario = usuarioRepository
+                .findByUsuario(nombreUsuario)
+                .orElse(null);
 
         return usuario != null
-                && "ADMIN".equals(rol);
+                && usuario.isActivo()
+                && "ADMIN".equalsIgnoreCase(usuario.getRol());
     }
 
     // ==========================================

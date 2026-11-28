@@ -65,9 +65,9 @@ public class AuthController {
                             + "la contraseña entre 8 y 72 caracteres."));
         }
 
-        if (usuarioRepository.existsByUsuario(
-                usuario.getUsuario().trim())) {
+        String nombreUsuario = usuario.getUsuario().trim();
 
+        if (usuarioRepository.existsByUsuario(nombreUsuario)) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(
                     Map.of("mensaje", "El usuario ya está registrado."));
         }
@@ -90,14 +90,15 @@ public class AuthController {
                     Map.of("mensaje", "El correo ya está registrado."));
         }
 
-        // Las cuentas públicas siempre se registran como USUARIO.
+        // Las cuentas públicas siempre serán USUARIO y estarán activas.
         Usuario nuevoUsuario = new Usuario(
-                usuario.getUsuario().trim(),
+                nombreUsuario,
                 servicioContrasenas.codificar(usuario.getContrasena()),
                 correo
         );
 
         nuevoUsuario.setRol("USUARIO");
+        nuevoUsuario.setActivo(true);
 
         usuarioRepository.save(nuevoUsuario);
 
@@ -135,6 +136,14 @@ public class AuthController {
 
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
                     Map.of("mensaje", "Error en la autenticación."));
+        }
+
+        // Bloquear cuentas desactivadas.
+        if (!guardado.isActivo()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(
+                    Map.of("mensaje",
+                            "Esta cuenta se encuentra desactivada. "
+                            + "Contacta al administrador."));
         }
 
         // Las cuentas antiguas sin rol quedan como USUARIO.
@@ -255,24 +264,39 @@ public class AuthController {
     public ResponseEntity<Map<String, String>> comprobarSesion(
             HttpSession sesion) {
 
-        String usuario =
+        String nombreUsuario =
                 (String) sesion.getAttribute("usuarioAutenticado");
 
-        String rol =
-                (String) sesion.getAttribute("rolAutenticado");
-
-        if (usuario == null) {
+        if (nombreUsuario == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
                     Map.of("mensaje", "La sesión ha expirado."));
         }
 
-        if (rol == null) {
+        Usuario usuario = usuarioRepository
+                .findByUsuario(nombreUsuario)
+                .orElse(null);
+
+        // Comprobar que la cuenta siga activa.
+        if (usuario == null || !usuario.isActivo()) {
+            sesion.invalidate();
+
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
+                    Map.of("mensaje",
+                            "La cuenta no está disponible. Inicia sesión nuevamente."));
+        }
+
+        String rol = usuario.getRol();
+
+        if (rol == null || rol.isBlank()) {
             rol = "USUARIO";
         }
 
+        // Actualizar el rol de la sesión con el valor de la base de datos.
+        sesion.setAttribute("rolAutenticado", rol);
+
         return ResponseEntity.ok(
                 Map.of(
-                        "usuario", usuario,
+                        "usuario", usuario.getUsuario(),
                         "rol", rol
                 ));
     }
@@ -285,15 +309,34 @@ public class AuthController {
     public ResponseEntity<Map<String, String>> mantenerSesion(
             HttpSession sesion) {
 
-        String usuario =
+        String nombreUsuario =
                 (String) sesion.getAttribute("usuarioAutenticado");
 
-        if (usuario == null) {
+        if (nombreUsuario == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
                     Map.of("mensaje", "La sesión ha expirado."));
         }
 
-        sesion.setAttribute("usuarioAutenticado", usuario);
+        Usuario usuario = usuarioRepository
+                .findByUsuario(nombreUsuario)
+                .orElse(null);
+
+        // Cerrar la sesión si la cuenta fue desactivada.
+        if (usuario == null || !usuario.isActivo()) {
+            sesion.invalidate();
+
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
+                    Map.of("mensaje",
+                            "La cuenta no está disponible."));
+        }
+
+        String rol = usuario.getRol();
+
+        if (rol == null || rol.isBlank()) {
+            rol = "USUARIO";
+        }
+
+        sesion.setAttribute("rolAutenticado", rol);
 
         return ResponseEntity.ok(
                 Map.of("mensaje", "La sesión continúa activa."));

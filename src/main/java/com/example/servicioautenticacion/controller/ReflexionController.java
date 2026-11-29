@@ -94,7 +94,7 @@ public class ReflexionController {
         }
 
         return ResponseEntity.ok(
-                reflexionRepository.findByUsuario_UsuarioOrderByFechaDesc(nombreUsuario)
+                reflexionRepository.findByNombreUsuarioOrderByFechaDesc(nombreUsuario)
         );
     }
 }

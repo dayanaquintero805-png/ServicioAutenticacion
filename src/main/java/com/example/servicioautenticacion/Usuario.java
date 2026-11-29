@@ -28,6 +28,9 @@ public class Usuario {
     @Column(name = "rol", length = 20)
     private String rol = "USUARIO";
 
+    @Column(name = "activo", nullable = false)
+    private boolean activo = true;
+
     public Usuario() {
     }
 
@@ -36,6 +39,7 @@ public class Usuario {
         this.contrasena = contrasena;
         this.correo = correo;
         this.rol = "USUARIO";
+        this.activo = true;
     }
 
     public Long getId() {
@@ -72,5 +76,13 @@ public class Usuario {
 
     public void setRol(String rol) {
         this.rol = rol;
+    }
+
+    public boolean isActivo() {
+        return activo;
+    }
+
+    public void setActivo(boolean activo) {
+        this.activo = activo;
     }
 }

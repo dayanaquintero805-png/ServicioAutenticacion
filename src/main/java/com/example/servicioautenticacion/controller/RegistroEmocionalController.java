@@ -116,7 +116,7 @@ public class RegistroEmocionalController {
         }
 
         return ResponseEntity.ok(
-                registroRepository.findByUsuario_UsuarioOrderByIdDesc(nombreUsuario)
+                registroRepository.findByNombreUsuarioOrderByIdDesc(nombreUsuario)
         );
     }
 }
